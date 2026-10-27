@@ -179,6 +179,25 @@ class TestExport:
         assert r.status_code == 200
         assert b"Rolling avg" in r.data
 
+    def test_zero_kwh_exports_blank_unit_cost(self, client):
+        import csv
+        import io
+
+        from openpyxl import load_workbook
+
+        data = dict(LUCEVERDE_FORM, total_kwh="0", band_label=[], band_kwh=[], band_amount=[])
+        assert client.post("/bills/new", data=data).status_code == 302
+
+        response = client.get("/export/download?what=monthly&fmt=csv")
+        assert response.status_code == 200
+        row = list(csv.reader(io.StringIO(response.data.decode())))[1]
+        assert row[4] == ""
+
+        response = client.get("/export/download?what=bills&fmt=xlsx")
+        assert response.status_code == 200
+        sheet = load_workbook(io.BytesIO(response.data))["Monthly"]
+        assert sheet.cell(2, 5).value is None
+
     def test_comparison_csv_uses_last_compare(self, client):
         client.post("/settings/demo")
         r = client.get("/export/download?what=comparison&fmt=csv")
@@ -299,3 +318,171 @@ class TestAutoImport:
         r = client.get("/import")
         assert b"auto-import-btn" in r.data
         assert b'"pending": 1' in r.data or b"data-pending=\"1\"" in r.data
+
+
+class TestWebRegressions:
+    def _upload(self, client, pdf_bytes):
+        import io
+
+        return client.post(
+            "/import/upload",
+            data={"file": (io.BytesIO(pdf_bytes), "bill.pdf")},
+            content_type="multipart/form-data",
+        )
+
+    def test_double_review_confirm_is_idempotent(self, client, db_session, pdf_bytes):
+        from wattly.database.repositories import BillRepository
+
+        raw = pdf_bytes["wattly_bill_luceverde_2026-08.pdf"]
+        doc_id = self._upload(client, raw).json["doc_id"]
+        first = client.post(f"/import/review/{doc_id}", data=LUCEVERDE_FORM)
+        second = client.post(f"/import/review/{doc_id}", data=LUCEVERDE_FORM)
+
+        assert first.status_code == second.status_code == 302
+        assert second.headers["Location"] == first.headers["Location"]
+        assert len(BillRepository(db_session).by_document(doc_id)) == 1
+
+    def test_missing_review_document_returns_404(self, client):
+        assert client.get("/import/review/999999").status_code == 404
+        assert client.post("/import/review/999999", data=LUCEVERDE_FORM).status_code == 404
+
+    def test_ocr_config_default_and_db_override(self, app):
+        from wattly.web.utils import load_settings, ocr_enabled, save_settings
+
+        with app.test_request_context():
+            assert app.extensions["wattly_config"].ocr_enabled is False
+            assert load_settings()["ocr_enabled"] == "0"
+            assert ocr_enabled() is False
+            save_settings({"ocr_enabled": "1"})
+            assert ocr_enabled() is True
+            app.extensions["wattly_config"].ocr_enabled = True
+            save_settings({"ocr_enabled": "0"})
+            assert ocr_enabled() is False
+
+    def test_invalid_band_amount_returns_422(self, client, db_session):
+        from wattly.database.repositories import BillRepository
+
+        data = dict(LUCEVERDE_FORM, band_label=["F1"], band_kwh=["10"],
+                    band_amount=["not-a-number"])
+        response = client.post("/bills/new", data=data)
+        assert response.status_code == 422
+        assert b"Cannot read amount" in response.data
+        assert BillRepository(db_session).count() == 0
+
+    def test_jpy_stays_selected_in_bill_and_review_forms(self, client, pdf_bytes):
+        data = dict(LUCEVERDE_FORM, currency="JPY", total_amount="invalid")
+        response = client.post("/bills/new", data=data)
+        assert response.status_code == 422
+        assert b'<option value="JPY" selected>' in response.data
+
+        raw = pdf_bytes["wattly_bill_luceverde_2026-08.pdf"]
+        doc_id = self._upload(client, raw).json["doc_id"]
+        response = client.post(f"/import/review/{doc_id}", data=data)
+        assert response.status_code == 422
+        assert b'<option value="JPY" selected>' in response.data
+
+    def test_compare_uses_sorted_union_of_band_labels(self, client):
+        import json
+        import re
+
+        first = dict(
+            LUCEVERDE_FORM,
+            provider_name="Bands A",
+            billing_period_start="2026-01-01",
+            billing_period_end="2026-01-31",
+            band_label=["F2"], band_kwh=["20"], band_amount=["10"],
+        )
+        second = dict(
+            LUCEVERDE_FORM,
+            provider_name="Bands B",
+            billing_period_start="2026-02-01",
+            billing_period_end="2026-02-28",
+            band_label=["F3", "F1"], band_kwh=["30", "10"],
+            band_amount=["15", "5"],
+        )
+        client.post("/bills/new", data=first)
+        client.post("/bills/new", data=second)
+        response = client.get(
+            "/compare?kind_a=month&value_a=2026-01&kind_b=month&value_b=2026-02"
+        )
+        match = re.search(
+            rb"bandLabels: (\[.*?\]),\s*bandA: (\[.*?\]),\s*bandB: (\[.*?\])",
+            response.data,
+            re.S,
+        )
+        assert match is not None
+        assert json.loads(match.group(1)) == ["F1", "F2", "F3"]
+        assert json.loads(match.group(2)) == [0, 20.0, 0]
+        assert json.loads(match.group(3)) == [10.0, 0, 30.0]
+
+    def test_server_theme_synchronizes_local_storage(self, client):
+        client.post("/settings/theme", data={"theme": "auto"})
+        response = client.get("/settings")
+        assert b'localStorage.removeItem("wattly-theme")' in response.data
+        assert b"if (!saved)" not in response.data
+        script = client.get("/static/js/app.js")
+        assert b'localStorage.removeItem("wattly-theme")' in script.data
+
+    def test_month_filter_without_year(self, client):
+        august = dict(LUCEVERDE_FORM, provider_name="August Only")
+        july = dict(
+            LUCEVERDE_FORM,
+            provider_name="July Only",
+            billing_period_start="2026-07-01",
+            billing_period_end="2026-07-31",
+        )
+        client.post("/bills/new", data=august)
+        client.post("/bills/new", data=july)
+        response = client.get("/bills?month=8")
+        assert b"August Only" in response.data
+        assert b"July Only" not in response.data
+
+    def test_kwh_filters_use_locale_decimal_comma(self, client):
+        low = dict(LUCEVERDE_FORM, provider_name="Low kWh", total_kwh="100")
+        high = dict(LUCEVERDE_FORM, provider_name="High kWh", total_kwh="200")
+        client.post("/bills/new", data=low)
+        client.post("/bills/new", data=high)
+
+        response = client.get("/bills?min_kwh=150,5")
+        assert b"Low kWh" not in response.data
+        assert b"High kWh" in response.data
+        response = client.get("/bills?max_kwh=150,5")
+        assert b"Low kWh" in response.data
+        assert b"High kWh" not in response.data
+
+    def test_upload_too_large_returns_direct_json_413(self, app, client, pdf_bytes):
+        app.config["MAX_CONTENT_LENGTH"] = 1
+        response = self._upload(client, pdf_bytes["wattly_bill_luceverde_2026-08.pdf"])
+        assert response.status_code == 413
+        assert response.is_json
+        assert response.json["ok"] is False
+        assert response.json["error"]
+
+    def test_locale_options_use_existing_translations(self, client):
+        response = client.get("/settings")
+        assert "⟦".encode() not in response.data
+        assert b"Italian format (1.234,56)" in response.data
+        assert b"International (1,234.56)" in response.data
+
+    def test_workbook_sums_duplicate_band_rows(self, client):
+        import io
+
+        from openpyxl import load_workbook
+
+        data = dict(
+            LUCEVERDE_FORM,
+            band_label=["F1", "F1"], band_kwh=["1,5", "2,5"],
+            band_amount=["1,00", "2,00"],
+        )
+        assert client.post("/bills/new", data=data).status_code == 302
+        response = client.get("/export/download?what=bills&fmt=xlsx")
+        sheet = load_workbook(io.BytesIO(response.data))["Bills"]
+        headers = [cell.value for cell in sheet[1]]
+        assert sheet.cell(2, headers.index("F1 kWh") + 1).value == 4.0
+
+    def test_upload_javascript_shares_pending_state_and_handles_http_errors(self, client):
+        source = client.get("/static/js/app.js").data.decode()
+        assert source.index("function bumpPending") < source.index("function initDropzone")
+        assert "if (!data.duplicate)" in source
+        assert 'data = { ok: false, error: _("js.upload_failed") };' in source
+        assert "window.bumpPending" not in source

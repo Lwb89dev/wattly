@@ -94,7 +94,7 @@ def parse_number(text: str | None, locale: str = "it") -> float | None:
                 s = s.replace(",", "")
         else:
             s = s.replace(",", ".")
-    elif locale == "it" and re.fullmatch(r"\d{1,3}(?:\.\d{3})+", s):
+    elif locale == "it" and re.fullmatch(r"-?\d{1,3}(?:\.\d{3})+", s):
         # Dot-only Italian number in strict thousands groups ("2.338"):
         # in Italian the decimal separator is the comma, so dots group thousands.
         s = s.replace(".", "")
@@ -109,7 +109,10 @@ def parse_amount_to_cents(text: str | None, locale: str = "it") -> int | None:
     n = parse_number(text, locale)
     if n is None:
         return None
-    return int(Decimal(str(n)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) * 100)
+    try:
+        return int(Decimal(str(n)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) * 100)
+    except (InvalidOperation, OverflowError, ValueError):
+        return None
 
 
 def month_year(text: str | None) -> date | None:
@@ -135,6 +138,10 @@ def normalize_band_label(text: str | None) -> str | None:
     m = re.search(r"f(?:ascia)?\s*0?([123])\b", s)
     if m:
         return f"F{m.group(1)}"
-    if "peak" in s or "punta" in s:
+    if "peak" in s or "punta" in s or re.search(r"\bblu\b", s):
         return "F1"
+    if re.search(r"\barancio\b", s):
+        return "F2"
+    if re.search(r"\bgialla\b", s):
+        return "F3"
     return None

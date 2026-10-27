@@ -13,7 +13,7 @@ source.include_exts = py,png,css,js,woff2,html,ico
 source.exclude_dirs = .git, .venv, .buildozer, bin, dist, build, tests, packaging
 source.exclude_patterns = *.pyc, *.pyo, *.db, *.pdf, *.spec, *.md, *.log
 
-version = 1.0.0
+version = 1.0.1
 
 requirements = python3, flask, sqlalchemy, pillow, openpyxl, pdfplumber, pdfminer.six, charset-normalizer, et-xmlfile, six, waitress, platformdirs, typing_extensions, cryptography, cffi, pycparser
 

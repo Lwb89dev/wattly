@@ -41,6 +41,9 @@ class TestParseNumber:
         assert parse_number("1,234", "it") == 1.234
         assert parse_number("1,234", "en") == 1234
 
+    def test_negative_thousands(self):
+        assert parse_number("-1.234") == -1234
+
     def test_euro_symbol_and_spaces(self):
         assert parse_number("€ 1.234,56", "it") == 1234.56
         assert parse_number("1 234,56", "it") == 1234.56
@@ -60,6 +63,9 @@ class TestAmountToCents:
         assert parse_amount_to_cents("10,995", "it") == 1100  # half-up
         assert parse_amount_to_cents("10,994", "it") == 1099
 
+    def test_unrepresentable_amount_is_discarded(self):
+        assert parse_amount_to_cents("9" * 200) is None
+
 
 class TestBandLabels:
     def test_canonicalization(self):
@@ -69,3 +75,8 @@ class TestBandLabels:
         assert normalize_band_label("monoraria") == "Mono"
         assert normalize_band_label("peak") == "F1"
         assert normalize_band_label("random") is None
+
+    def test_color_labels(self):
+        assert normalize_band_label("fascia blu") == "F1"
+        assert normalize_band_label("fascia arancio") == "F2"
+        assert normalize_band_label("fascia gialla") == "F3"

@@ -77,7 +77,11 @@ def version_key(version: str) -> tuple:
     main, _, pre = normalize_version(version).partition("-")
     nums = tuple(int(n) for n in _NUM_RE.findall(main))
     nums = (nums + (0,) * 4)[:4]
-    return (nums, 0 if pre else 1, pre)
+    pre_key = tuple(
+        (0, int(token)) if token.isdigit() else (1, token.casefold())
+        for token in re.findall(r"\d+|\D+", pre)
+    )
+    return (nums, 0 if pre else 1, pre_key)
 
 
 def is_newer(remote: str, local: str) -> bool:
@@ -140,7 +144,12 @@ def pick_asset(assets: list[ReleaseAsset], sys_platform: str | None = None,
         for asset in candidates:
             if token in asset.name.lower():
                 return asset
-    return candidates[0]
+    known_tokens = {token for tokens in _ARCH_TOKENS.values() for token in tokens}
+    generic = [
+        asset for asset in candidates
+        if not any(token in asset.name.lower() for token in known_tokens)
+    ]
+    return generic[0] if generic else None
 
 
 def download_asset(asset: ReleaseAsset, dest_dir: Path, progress=None,
@@ -166,7 +175,15 @@ def download_asset(asset: ReleaseAsset, dest_dir: Path, progress=None,
                 done += len(chunk)
                 if progress:
                     progress(done, total)
-    except (urllib.error.URLError, OSError) as exc:
+            if total and done < total:
+                raise UpdateError(f"incomplete download: got {done} of {total} bytes")
+    except Exception as exc:
+        try:
+            dest.unlink()
+        except OSError:
+            pass
+        if isinstance(exc, UpdateError):
+            raise
         raise UpdateError(str(exc)) from exc
     return dest
 

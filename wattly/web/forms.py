@@ -110,7 +110,13 @@ def _parse_bands(form, locale: str, errors: dict[str, str]) -> list[TimeBand]:
             else:
                 band.kwh = v
         if amt:
-            band.amount_cents = parse_amount_to_cents(amt, locale)
+            amount_cents = parse_amount_to_cents(amt, locale)
+            if amount_cents is None:
+                from wattly.web.utils import gettext as _
+
+                errors[f"band_{i}"] = _("val.bad_amount", raw=amt)
+            else:
+                band.amount_cents = amount_cents
         bands.append(band)
     return bands
 

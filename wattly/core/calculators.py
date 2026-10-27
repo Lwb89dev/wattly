@@ -13,13 +13,13 @@ from wattly.core.models import Bill
 
 
 def days_inclusive(start: date | None, end: date | None) -> int | None:
-    if not start or not end:
+    if not start or not end or end < start:
         return None
     return (end - start).days + 1
 
 
 def avg_daily_kwh(total_kwh: float | None, days: int | None) -> float | None:
-    if not total_kwh or not days:
+    if total_kwh is None or days is None or days <= 0:
         return None
     return round(total_kwh / days, 4)
 

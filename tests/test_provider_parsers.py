@@ -74,6 +74,18 @@ class TestEnelClassic:
         assert parsed["wattly_bill_enel.pdf"].confidence >= 0.9
 
 
+class TestEnelZeroConsumption:
+    @pytest.mark.parametrize("text", [
+        "Quanto ho consumato?\n0 kWh",
+        "Consumo del periodo\n0 kWh",
+        "0 kWh\nconsumi rilevati",
+    ])
+    def test_zero_kwh_is_valid(self, text):
+        fields = {}
+        EnelEnergiaParser()._kwh(text, fields)
+        assert fields["total_kwh"].value == 0
+
+
 class TestEnelScontrino:
     """2025+ layout: itemised scontrino, mono customer, single-column readings."""
 

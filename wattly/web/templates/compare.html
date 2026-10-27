@@ -134,9 +134,9 @@ WattlyPage.compare({
   labels: {{ [result.label_a, result.label_b] | tojson }},
   kwh: {{ [result.a.kwh, result.b.kwh] | tojson }},
   cost: {{ [result.a.cents / 100.0, result.b.cents / 100.0] | tojson }},
-  bandLabels: {{ (result.a.band_kwh.keys() | list) | tojson }},
-  bandA: {{ result.a.band_kwh.values() | list | tojson }},
-  bandB: {{ result.b.band_kwh.values() | list | tojson }}
+  bandLabels: {{ band_labels | tojson }},
+  bandA: {{ band_a | tojson }},
+  bandB: {{ band_b | tojson }}
 });
 </script>
 {% endif %}

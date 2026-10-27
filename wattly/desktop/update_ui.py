@@ -140,12 +140,14 @@ class UpdaterApi:
                 progress=self._progress(T("dlg.update_downloading")),
             )
         except updater.UpdateError as exc:
+            self._hide_overlay()
             self._alert(T("dlg.update_failed", err=exc))
             return
 
         try:
             action, detail = install_download(dest)
         except Exception as exc:
+            self._hide_overlay()
             self._alert(T("dlg.update_failed", err=exc))
             return
 
@@ -153,11 +155,18 @@ class UpdaterApi:
             self._alert(T("dlg.update_restarting"))
             relaunch_and_exit(self.window)
         else:
+            self._hide_overlay()
             self._alert(T("dlg.update_downloaded", path=detail))
 
     # ------------------------------------------------------------------ #
     def _alert(self, message: str) -> None:
         self.window.create_alert_dialog("Wattly", message)
+
+    def _hide_overlay(self) -> None:
+        try:
+            self.window.evaluate_js("window.__wattlyUpdateHide && window.__wattlyUpdateHide();")
+        except Exception:
+            pass
 
     def _progress(self, label: str):
         def cb(done: int, total: int) -> None:

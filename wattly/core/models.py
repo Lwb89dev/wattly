@@ -55,7 +55,11 @@ class Bill:
 
     def period_days(self) -> int | None:
         """Inclusive number of days in the billing period."""
-        if not self.billing_period_start or not self.billing_period_end:
+        if (
+            not self.billing_period_start
+            or not self.billing_period_end
+            or self.billing_period_end < self.billing_period_start
+        ):
             return None
         return (self.billing_period_end - self.billing_period_start).days + 1
 
@@ -109,6 +113,6 @@ class BillPoint:
         return self.kwh / self.days if self.days else 0.0
 
     @property
-    def cost_per_kwh(self) -> float:
+    def cost_per_kwh(self) -> float | None:
         euros = self.amount_cents / 100.0
-        return euros / self.kwh if self.kwh else 0.0
+        return euros / self.kwh if self.kwh else None

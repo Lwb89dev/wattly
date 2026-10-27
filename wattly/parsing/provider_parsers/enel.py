@@ -164,19 +164,19 @@ class EnelEnergiaParser(ProviderParser):
         m = re.search(r"Quanto ho consumato\?\s*\n\s*([\d.,]+)\s*kWh", text, re.IGNORECASE)
         if m:
             v = parse_number(m.group(1))
-            if v:
+            if v is not None:
                 f["total_kwh"] = ExtractedValue(v, 0.95, "summary box")
                 return
         m = re.search(r"Consumo (?:del|dello) periodo\s*\n\s*([\d.,]+)\s*kWh", text, re.IGNORECASE)
         if m:
             v = parse_number(m.group(1))
-            if v:
+            if v is not None:
                 f["total_kwh"] = ExtractedValue(v, 0.9, "Consumo del periodo")
                 return
         m = re.search(r"([\d.,]+)\s*kWh\s*\n\s*consumi rilevati", text, re.IGNORECASE)
         if m:
             v = parse_number(m.group(1))
-            if v:
+            if v is not None:
                 f["total_kwh"] = ExtractedValue(v, 0.85, "consumi rilevati")
 
     def _account(self, text: str, f: dict) -> None:

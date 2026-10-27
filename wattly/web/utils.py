@@ -50,6 +50,7 @@ def load_settings() -> dict[str, str]:
         with session_scope() as s:
             stored = SettingsRepository(s).all()
         merged = dict(DEFAULT_SETTINGS)
+        merged["ocr_enabled"] = "1" if get_config().ocr_enabled else "0"
         merged.update({k: v for k, v in stored.items() if v is not None})
         merged["_stored_language"] = stored.get("language") or ""
         merged["language"] = detect_language(merged.get("language"))

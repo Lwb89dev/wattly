@@ -52,7 +52,7 @@ def monthly_csv(report: AnalyticsReport) -> str:
     for i, p in enumerate(report.series):
         writer.writerow([
             p.period_start.isoformat(), f"{p.kwh:.1f}", p.amount_cents,
-            f"{p.daily_kwh:.3f}", f"{p.cost_per_kwh:.4f}",
+            f"{p.daily_kwh:.3f}", f"{p.cost_per_kwh:.4f}" if p.cost_per_kwh is not None else "",
             report.rolling_avg_kwh[i] if i < len(report.rolling_avg_kwh) else "",
         ])
     if report.band_labels:
@@ -100,7 +100,9 @@ def workbook_xlsx(
         data = asdict(b)
         row = [_fmt(data.get(k)) for k, _ in BILL_COLUMNS]
         if report:
-            by_label = {band.label: band.kwh for band in b.time_bands}
+            by_label: dict[str, float] = {}
+            for band in b.time_bands:
+                by_label[band.label] = by_label.get(band.label, 0.0) + (band.kwh or 0.0)
             row += [by_label.get(lab) for lab in report.band_labels]
         ws.append(row)
     if report is not None:
@@ -108,7 +110,8 @@ def workbook_xlsx(
         ws2.append(["Period", "kWh", "Cost (cents)", "Avg daily kWh", "Effective €/kWh"])
         for p in report.series:
             ws2.append([p.period_start.isoformat(), round(p.kwh, 1), p.amount_cents,
-                        round(p.daily_kwh, 3), round(p.cost_per_kwh, 4)])
+                        round(p.daily_kwh, 3),
+                        round(p.cost_per_kwh, 4) if p.cost_per_kwh is not None else None])
         if report.band_labels:
             ws3 = wb.create_sheet("Bands")
             ws3.append(["Band", "Total kWh", "Total (cents)"])

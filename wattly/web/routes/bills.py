@@ -20,35 +20,29 @@ def _int_or_none(raw):
         return None
 
 
-def _float_or_none(raw):
-    try:
-        return float(raw) if raw else None
-    except (TypeError, ValueError):
-        return None
-
-
 # --------------------------------------------------------------------- #
 @bp.get("")
 def history():
     args = request.args
+    locale = load_settings().get("locale", "it")
+    from wattly.parsing.normalization import parse_amount_to_cents, parse_date, parse_number
+
     filters = {
         "provider": args.get("provider") or None,
         "year": _int_or_none(args.get("year")),
         "month": _int_or_none(args.get("month")),
         "date_from": None, "date_to": None,
         "min_cost_cents": None, "max_cost_cents": None,
-        "min_kwh": _float_or_none(args.get("min_kwh")),
-        "max_kwh": _float_or_none(args.get("max_kwh")),
+        "min_kwh": parse_number(args.get("min_kwh"), locale),
+        "max_kwh": parse_number(args.get("max_kwh"), locale),
         "search": args.get("q") or None,
     }
-    from wattly.parsing.normalization import parse_amount_to_cents, parse_date
 
     for key, form_key in (("date_from", "from"), ("date_to", "to")):
         raw = args.get(form_key)
         if raw:
             filters[key] = parse_date(raw)
     cost_min, cost_max = args.get("min_cost"), args.get("max_cost")
-    locale = load_settings().get("locale", "it")
     if cost_min:
         filters["min_cost_cents"] = parse_amount_to_cents(cost_min, locale)
     if cost_max:
@@ -57,6 +51,12 @@ def history():
     with session_scope() as s:
         svc = BillService(s)
         bills = svc.list(**filters)
+        if filters["month"] and not filters["year"]:
+            bills = [
+                b for b in bills
+                if (b.billing_period_start or b.issue_date)
+                and (b.billing_period_start or b.issue_date).month == filters["month"]
+            ]
         providers = svc.providers()
         years = svc.years()
     return render_template(

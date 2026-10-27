@@ -78,12 +78,16 @@ def index():
         except (ValueError, KeyError) as exc:
             error = f"Invalid comparison selection: {exc}"
 
+    band_labels = sorted(result.a.band_kwh.keys() | result.b.band_kwh.keys()) if result else []
+    band_a = [result.a.band_kwh.get(label, 0) for label in band_labels] if result else []
+    band_b = [result.b.band_kwh.get(label, 0) for label in band_labels] if result else []
     return render_template(
         "compare.html",
         kinds=KINDS,
         kind_a=kind_a, kind_b=kind_b, value_a=value_a, value_b=value_b,
         months=months, providers=providers,
         result=result, error=error, bill_count=len(bills),
+        band_labels=band_labels, band_a=band_a, band_b=band_b,
     )
 
 

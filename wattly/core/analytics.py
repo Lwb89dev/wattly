@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-from statistics import fmean
+from statistics import fmean, median
 
 from wattly.core.models import Bill, BillPoint
 
@@ -47,9 +47,9 @@ def to_points(bills: list[Bill]) -> list[BillPoint]:
     for b in sorted(bills, key=lambda x: (x.billing_period_start or x.issue_date or date.min)):
         if b.total_kwh is None or b.total_amount_cents is None:
             continue
-        days = b.period_days() or 30
+        days = b.period_days()
         start = b.billing_period_start or b.issue_date
-        if start is None:
+        if days is None or start is None:
             continue
         label = start.strftime("%b %Y")
         points.append(
@@ -87,7 +87,7 @@ def _detect_anomalies(series: list[BillPoint]) -> list[Anomaly]:
     iqr = q3 - q1
     if iqr <= 0:
         return []
-    med = fmean(daily)
+    med = median(daily)
     anomalies: list[Anomaly] = []
     for p, d in zip(series, daily):
         high = d > q3 + 1.5 * iqr and d > med * 1.35
@@ -108,23 +108,30 @@ def _year_aggregates(series: list[BillPoint]) -> list[dict]:
     years: dict[int, dict] = {}
     for p in series:
         y = p.period_start.year
-        row = years.setdefault(y, {"year": y, "kwh": 0.0, "cents": 0, "months": 0})
+        row = years.setdefault(y, {"year": y, "kwh": 0.0, "cents": 0, "months": set()})
         row["kwh"] += p.kwh
         row["cents"] += p.amount_cents
-        row["months"] += 1
+        row["months"].add(p.period_start.month)
     out = []
     prev = None
     for y in sorted(years):
         row = years[y]
-        row["kwh"] = round(row["kwh"], 1)
-        row["cost_per_kwh"] = round(row["cents"] / 100.0 / row["kwh"], 4) if row["kwh"] else None
+        raw_kwh = row["kwh"]
+        row["kwh"] = round(raw_kwh, 1)
+        row["cost_per_kwh"] = round(row["cents"] / 100.0 / raw_kwh, 4) if raw_kwh else None
+        row["months"] = len(row["months"])
         row["partial"] = row["months"] < 12
-        # YoY deltas are only meaningful between two complete years.
-        if prev and not prev["partial"] and not row["partial"]:
-            row["kwh_delta_pct"] = _pct_change(prev["kwh"], row["kwh"])
+        # YoY deltas are only meaningful between complete, consecutive years.
+        if (
+            prev
+            and prev["year"] == y - 1
+            and not prev["partial"]
+            and not row["partial"]
+        ):
+            row["kwh_delta_pct"] = _pct_change(prev["kwh"], raw_kwh)
             row["cost_delta_pct"] = _pct_change(prev["cents"], row["cents"])
         out.append(row)
-        prev = row
+        prev = {"year": y, "kwh": raw_kwh, "cents": row["cents"], "partial": row["partial"]}
     return out
 
 
@@ -140,13 +147,14 @@ def build_report(bills: list[Bill]) -> AnalyticsReport:
     if not points:
         return rep
     rep.series = points
-    rep.total_kwh = round(sum(p.kwh for p in points), 1)
+    raw_kwh = sum(p.kwh for p in points)
+    rep.total_kwh = round(raw_kwh, 1)
     rep.total_cents = sum(p.amount_cents for p in points)
     rep.effective_cost_per_kwh = (
-        round(rep.total_cents / 100.0 / rep.total_kwh, 4) if rep.total_kwh else None
+        round(rep.total_cents / 100.0 / raw_kwh, 4) if raw_kwh else None
     )
     total_days = sum(p.days for p in points)
-    rep.avg_daily_kwh = round(rep.total_kwh / total_days, 3) if total_days else None
+    rep.avg_daily_kwh = round(raw_kwh / total_days, 3) if total_days else None
     rep.highest_kwh = max(points, key=lambda p: p.kwh)
     rep.lowest_kwh = min(points, key=lambda p: p.kwh)
     rep.highest_cost = max(points, key=lambda p: p.amount_cents)

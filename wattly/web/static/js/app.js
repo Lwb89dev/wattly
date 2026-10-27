@@ -24,11 +24,12 @@
   function setTheme(theme, persist) {
     document.documentElement.dataset.theme = theme;
     if (persist) {
-      localStorage.setItem("wattly-theme", theme);
+      if (theme === "auto") localStorage.removeItem("wattly-theme");
+      else localStorage.setItem("wattly-theme", theme);
       fetch("/settings/theme", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: "theme=" + encodeURIComponent(theme === "auto" ? "auto" : theme),
+        body: "theme=" + encodeURIComponent(theme),
       }).catch(() => {});
     }
     if (window.Wattly && Wattly.charts) Wattly.charts.refresh();
@@ -64,6 +65,31 @@
     const rm = e.target.closest("[data-remove-band]");
     if (rm) rm.closest(".band-row").remove();
   });
+
+  /* ---------------- shared pending-import state ---------------- */
+  const autoCard = document.getElementById("auto-import-card");
+  let pending = autoCard ? parseInt(autoCard.dataset.pending || "0", 10) : 0;
+
+  function setPending(value) {
+    pending = Math.max(0, value);
+    if (!autoCard) return;
+    autoCard.dataset.pending = String(pending);
+    const btn = document.getElementById("auto-import-btn");
+    let badge = btn.querySelector(".badge");
+    if (!badge && pending > 0) {
+      badge = document.createElement("span");
+      badge.className = "badge badge-info";
+      badge.style.marginLeft = "6px";
+      btn.appendChild(badge);
+    }
+    if (badge) badge.textContent = pending;
+    if (pending === 0) btn.setAttribute("disabled", "");
+    else btn.removeAttribute("disabled");
+  }
+
+  function bumpPending(delta) {
+    setPending(pending + delta);
+  }
 
   /* ---------------- dropzone upload ---------------- */
   const dz = document.getElementById("dropzone");
@@ -116,9 +142,18 @@
       const fd = new FormData();
       fd.append("file", file);
       fetch(url, { method: "POST", body: fd })
-        .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
+        .then(async (r) => {
+          let data;
+          try {
+            data = await r.json();
+          } catch (_parseError) {
+            data = { ok: false, error: _("js.upload_failed") };
+          }
+          return { ok: r.ok, data };
+        })
         .then(({ ok, data }) => {
-          item.querySelector(".spinner").remove();
+          const spinner = item.querySelector(".spinner");
+          if (spinner) spinner.remove();
           if (!ok || !data.ok) {
             statusBadge(item, data.error || _("js.upload_failed"), "error");
             return;
@@ -135,7 +170,9 @@
           link.href = "/import/review/" + data.doc_id;
           link.textContent = _("js.review");
           item.appendChild(link);
-          bumpPending(1);
+          if (!data.duplicate) {
+            bumpPending(1);
+          }
         })
         .catch(() => {
           const sp = item.querySelector(".spinner");
@@ -146,20 +183,9 @@
   }
 
   /* ---------------- bulk auto-import ---------------- */
-  const autoCard = document.getElementById("auto-import-card");
   if (autoCard) {
     const btn = document.getElementById("auto-import-btn");
     const out = document.getElementById("auto-results");
-    let pending = parseInt(autoCard.dataset.pending || "0", 10);
-
-    function bumpPending(delta) {
-      pending = Math.max(0, pending + delta);
-      const badge = btn.querySelector(".badge");
-      if (badge) badge.textContent = pending;
-      if (pending === 0) btn.setAttribute("disabled", "");
-    }
-
-    window.bumpPending = bumpPending;
 
     btn.addEventListener("click", () => {
       if (btn.hasAttribute("disabled")) return;
@@ -174,7 +200,7 @@
         .then((data) => {
           spinner.remove();
           if (!data.ok) {
-            btn.removeAttribute("disabled");
+            setPending(pending);
             out.innerHTML =
               '<div class="alert alert-error" style="margin-top:14px">' +
               (data.error || _("js.network_error")) + "</div>";
@@ -186,7 +212,7 @@
         })
         .catch(() => {
           spinner.remove();
-          btn.removeAttribute("disabled");
+          setPending(pending);
           out.innerHTML =
             '<div class="alert alert-error" style="margin-top:14px">' +
             _("js.network_error") + "</div>";
@@ -211,12 +237,7 @@
       (data.duplicates || []).forEach((r) => markItem(r.doc_id, _("imp.auto_duplicate"), "warn"));
       (data.errors || []).forEach((r) => markItem(r.doc_id, _("imp.auto_failed"), "error"));
 
-      const newPending = parseInt(data.pending || "0", 10);
-      pending = newPending;
-      const badge = btn.querySelector(".badge");
-      if (badge) badge.textContent = newPending;
-      if (newPending === 0) btn.setAttribute("disabled", "");
-      else btn.removeAttribute("disabled");
+      setPending(parseInt(data.pending || "0", 10));
     }
 
     function markItem(docId, text, kind) {

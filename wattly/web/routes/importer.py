@@ -88,6 +88,11 @@ def raw(doc_id: int):
 # --------------------------------------------------------------------- #
 @bp.get("/review/<int:doc_id>")
 def review(doc_id: int):
+    with session_scope() as s:
+        doc = DocumentRepository(s).get(doc_id)
+        if doc is None:
+            abort(404)
+
     bill_id = request.args.get("bill_id", type=int)
     refresh = request.args.get("refresh") == "1"
     key = _snapshot_key(doc_id)
@@ -103,7 +108,6 @@ def review(doc_id: int):
     locale = load_settings().get("locale", "it")
     with session_scope() as s:
         bill = BillService(s).get(bill_id) if bill_id else None
-        doc = DocumentRepository(s).get(doc_id)
     values = forms.values_for_snapshot(snap, locale)
     confidences = snap.get("field_confidence", {})
     return render_template(
@@ -117,8 +121,18 @@ def review(doc_id: int):
 def confirm(doc_id: int):
     locale = load_settings().get("locale", "it")
     bill_id = request.form.get("bill_id", type=int)
-    bill, errors = forms.parse_bill_form(request.form, locale)
     key = _snapshot_key(doc_id)
+    with session_scope() as s:
+        doc = DocumentRepository(s).get(doc_id)
+        if doc is None:
+            abort(404)
+        if not bill_id:
+            linked = BillRepository(s).by_document(doc_id)
+            if linked:
+                flask_session.pop(key, None)
+                return redirect(url_for("bills.detail", bill_id=linked[0].id))
+
+    bill, errors = forms.parse_bill_form(request.form, locale)
     snap = flask_session.get(key)
 
     with session_scope() as s:
@@ -128,7 +142,6 @@ def confirm(doc_id: int):
             abort(404)
 
         if errors:
-            doc = DocumentRepository(s).get(doc_id)
             values = forms.values_for_bill(bill, locale)
             confidences = (snap or {}).get("field_confidence", {})
             return render_template(

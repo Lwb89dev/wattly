@@ -5,9 +5,15 @@ from datetime import date
 import pytest
 
 from wattly.parsing import ImportPipeline
+from wattly.parsing import extractor as ex
 from wattly.parsing.provider_parsers import PARSERS, detect_parser
 from wattly.parsing.provider_parsers.generic import GenericProviderParser
-from wattly.parsing.pdf_reader import extract_text_pdf, text_coverage
+from wattly.parsing.pdf_reader import (
+    PageContent,
+    ParsedDocument,
+    extract_text_pdf,
+    text_coverage,
+)
 
 
 @pytest.fixture()
@@ -94,3 +100,49 @@ class TestProviderDetection:
         parser = detect_parser(doc, PARSERS)
         assert isinstance(parser, GenericProviderParser)
         assert parser.fingerprint(doc) == 0.0
+
+
+class TestExtractionHelpers:
+    def test_kwh_italian_thousands(self):
+        match = ex.KWH_RE.search("1.234,5 kWh")
+        assert match is not None
+        assert ex.parse_number(match.group(1)) == 1234.5
+
+    def test_amounts_preserve_sign_and_occurrences(self):
+        text = "10 EUR\n10 EUR\ncredito -12,34 EUR"
+        assert ex.find_amounts(text, min_cents=50) == [1000, 1000, -1234]
+        assert ex.find_amounts("-0,10 EUR", min_cents=50) == []
+
+    def test_amount_does_not_match_partial_decimal(self):
+        assert ex.find_amounts("1234,567 EUR") == []
+
+    def test_dates_support_iso_month_first_and_duplicates(self):
+        dates = ex.find_dates("dal 2026-07-15 al July 15, 2026")
+        assert dates == [date(2026, 7, 15), date(2026, 7, 15)]
+
+    def test_zero_kwh_is_valid(self):
+        assert ex.find_kwh("Consumo 0 kWh") == [0.0]
+
+
+class TestGenericRegressions:
+    @staticmethod
+    def parse_text(text):
+        doc = ParsedDocument(
+            path="memory://bill",
+            source="text",
+            pages=[PageContent(number=1, text=text)],
+        )
+        return GenericProviderParser().parse(doc)
+
+    def test_zero_consumption_is_valid(self):
+        result = self.parse_text("Consumo totale: 0 kWh")
+        assert result.fields["total_kwh"].value == 0.0
+
+    def test_one_day_period_with_mixed_date_formats(self):
+        result = self.parse_text("Periodo dal 2026-07-15 al July 15, 2026")
+        assert result.fields["billing_period_start"].value == date(2026, 7, 15)
+        assert result.fields["billing_period_end"].value == date(2026, 7, 15)
+
+    def test_equal_tax_rows_are_summed_once_each(self):
+        result = self.parse_text("Imposte e tasse 10 EUR\nAddizionali 10 EUR")
+        assert result.fields["taxes_and_fees_cents"].value == 2000

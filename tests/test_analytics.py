@@ -75,6 +75,40 @@ class TestReport:
         assert rep.yoy[1]["partial"] is True
         assert "kwh_delta_pct" not in rep.yoy[1]
 
+    def test_derived_metrics_use_unrounded_total(self):
+        bills = [_bill(2026, 1, 0.04, 1), _bill(2026, 2, 0.04, 1)]
+        rep = analytics.build_report(bills)
+        assert rep.total_kwh == 0.1
+        assert rep.effective_cost_per_kwh == 0.25
+        assert rep.avg_daily_kwh == 0.001
+        assert rep.yoy[0]["cost_per_kwh"] == 0.25
+
+    def test_anomaly_message_uses_median(self):
+        rep = analytics.build_report(_series())
+        assert "vs median 9.84" in rep.anomalies[0].message
+
+    def test_year_completeness_uses_distinct_months(self):
+        bills = [_bill(2025, m, 300, 9000) for m in range(1, 12)]
+        bills.append(_bill(2025, 1, 300, 9000))
+        bills += [_bill(2026, m, 330, 9900) for m in range(1, 13)]
+        rep = analytics.build_report(bills)
+        assert rep.yoy[0]["months"] == 11
+        assert rep.yoy[0]["partial"] is True
+        assert "kwh_delta_pct" not in rep.yoy[1]
+
+    def test_yoy_skips_non_consecutive_years(self):
+        bills = [_bill(2024, m, 300, 9000) for m in range(1, 13)]
+        bills += [_bill(2026, m, 330, 9900) for m in range(1, 13)]
+        rep = analytics.build_report(bills)
+        assert "kwh_delta_pct" not in rep.yoy[1]
+        assert "cost_delta_pct" not in rep.yoy[1]
+
+    def test_yoy_uses_unrounded_kwh(self):
+        bills = [_bill(2025, m, 0.04, 1) for m in range(1, 13)]
+        bills += [_bill(2026, m, 0.06, 1) for m in range(1, 13)]
+        rep = analytics.build_report(bills)
+        assert rep.yoy[1]["kwh_delta_pct"] == 50.0
+
     def test_empty_report(self):
         rep = analytics.build_report([])
         assert rep.bill_count == 0
@@ -88,3 +122,16 @@ class TestToPoints:
         points = analytics.to_points(bills)
         assert len(points) == 1
         assert points[0].daily_kwh > 0
+
+    def test_skips_missing_and_inverted_periods(self):
+        missing = _bill(2026, 1, 300, 9000)
+        missing.billing_period_end = None
+        inverted = _bill(2026, 2, 300, 9000)
+        inverted.billing_period_start, inverted.billing_period_end = (
+            inverted.billing_period_end, inverted.billing_period_start
+        )
+        assert analytics.to_points([missing, inverted]) == []
+
+    def test_zero_kwh_has_no_cost_per_kwh(self):
+        point = analytics.to_points([_bill(2026, 1, 0.0, 0)])[0]
+        assert point.cost_per_kwh is None

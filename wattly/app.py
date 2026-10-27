@@ -78,9 +78,12 @@ def create_app(config: Config | None = None) -> Flask:
     @app.errorhandler(413)
     def _too_large(_e):
         from flask import flash, redirect, url_for
-        from wattly.web.utils import gettext
+        from wattly.web.utils import gettext, json_error
 
-        flash(gettext("flash.file_too_large", n=cfg.max_upload_mb), "error")
+        message = gettext("flash.file_too_large", n=cfg.max_upload_mb)
+        if request.endpoint == "import.upload":
+            return json_error(message, status=413)
+        flash(message, "error")
         return redirect(url_for("import.index"))
 
     @app.errorhandler(500)

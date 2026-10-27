@@ -60,6 +60,8 @@ def test_is_newer_pads_missing_components():
 def test_is_newer_prereleases_sort_below_release():
     assert updater.is_newer("1.0.0", "1.0.0-rc1")
     assert updater.is_newer("1.0.0-rc2", "1.0.0-rc1")
+    assert updater.is_newer("1.0.0-rc10", "1.0.0-rc2")
+    assert updater.is_newer("1.0.0-beta", "1.0.0-alpha")
     assert updater.is_newer("1.0.0-rc1", "0.9.0")
     assert not updater.is_newer("1.0.0-rc1", "1.0.0")
 
@@ -127,9 +129,19 @@ def test_pick_asset_linux_arch_specific():
     assert updater.pick_asset(_assets(), "linux", "aarch64").name == "wattly_1.0.0_arm64.deb"
 
 
-def test_pick_asset_linux_falls_back_to_first():
-    asset = updater.pick_asset(_assets(), "linux", "riscv64")
-    assert asset.name.endswith(".deb")
+def test_pick_asset_linux_does_not_fall_back_to_incompatible_arch():
+    assert updater.pick_asset(_assets(), "linux", "riscv64") is None
+    amd64_only = [updater.ReleaseAsset("wattly_amd64.deb", "https://x/w.deb")]
+    assert updater.pick_asset(amd64_only, "linux", "aarch64") is None
+
+
+def test_pick_asset_linux_falls_back_to_generic():
+    assets = [
+        updater.ReleaseAsset("wattly_amd64.deb", "https://x/w-amd64.deb"),
+        updater.ReleaseAsset("wattly.deb", "https://x/w.deb"),
+    ]
+    asset = updater.pick_asset(assets, "linux", "riscv64")
+    assert asset.name == "wattly.deb"
 
 
 def test_pick_asset_none_for_unknown_platform():
@@ -158,6 +170,42 @@ def test_download_asset_writes_chunks_and_reports_progress(tmp_path):
     assert progress and progress[-1] == (1000, 1000)
 
 
+def test_download_asset_rejects_short_content_length(tmp_path):
+    def fake_urlopen(req, timeout=None):
+        return _BytesResp(b"short", headers={"Content-Length": "10"})
+
+    with pytest.raises(updater.UpdateError, match="incomplete download"):
+        updater.download_asset(
+            updater.ReleaseAsset("w.bin", "https://x/w.bin"), tmp_path,
+            urlopen=fake_urlopen,
+        )
+    assert not (tmp_path / "w.bin").exists()
+
+
+def test_download_asset_uses_asset_size_without_content_length(tmp_path):
+    def fake_urlopen(req, timeout=None):
+        return _BytesResp(b"short")
+
+    with pytest.raises(updater.UpdateError, match="incomplete download"):
+        updater.download_asset(
+            updater.ReleaseAsset("w.bin", "https://x/w.bin", size=10), tmp_path,
+            urlopen=fake_urlopen,
+        )
+    assert not (tmp_path / "w.bin").exists()
+
+
+def test_download_asset_removes_partial_file_on_read_error(tmp_path):
+    def fake_urlopen(req, timeout=None):
+        return _ReadErrorResp(b"partial", headers={"Content-Length": "7"})
+
+    with pytest.raises(updater.UpdateError, match="read failed"):
+        updater.download_asset(
+            updater.ReleaseAsset("w.bin", "https://x/w.bin"), tmp_path,
+            urlopen=fake_urlopen,
+        )
+    assert not (tmp_path / "w.bin").exists()
+
+
 class _BytesResp:
     def __init__(self, data: bytes, headers: dict | None = None):
         self._buf = io.BytesIO(data)
@@ -171,6 +219,14 @@ class _BytesResp:
 
     def __exit__(self, *exc):
         return False
+
+
+class _ReadErrorResp(_BytesResp):
+    def read(self, n: int = -1) -> bytes:
+        chunk = super().read(n)
+        if chunk:
+            return chunk
+        raise OSError("read failed")
 
 
 # --------------------------------------------------------------------- #

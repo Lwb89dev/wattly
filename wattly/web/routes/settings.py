@@ -16,7 +16,7 @@ from wattly.web.utils import (
 bp = Blueprint("settings", __name__, url_prefix="/settings")
 
 CURRENCIES = ["EUR", "USD", "GBP", "CHF", "JPY"]
-LOCALES = [("it", "Italian format (1.234,56)"), ("en", "International (1,234.56)")]
+LOCALES = [("it", "set.locale_it"), ("en", "set.locale_en")]
 
 
 def _render(update_info: dict | None = None):

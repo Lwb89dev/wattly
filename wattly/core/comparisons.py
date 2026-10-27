@@ -29,6 +29,7 @@ class PeriodAggregate:
     daily_kwh: float = 0.0
     cost_per_kwh: float | None = None
     band_kwh: dict[str, float] = field(default_factory=dict)
+    _raw_kwh: float | None = field(default=None, repr=False)
 
 
 @dataclass
@@ -52,7 +53,9 @@ def aggregate(bills: list[Bill], label: str) -> PeriodAggregate:
     for b in bills:
         if b.total_kwh is None or b.total_amount_cents is None:
             continue
-        days = b.period_days() or 30
+        days = b.period_days()
+        if days is None:
+            continue
         agg.bills.append(b)
         agg.kwh += b.total_kwh
         agg.cents += b.total_amount_cents
@@ -60,9 +63,11 @@ def aggregate(bills: list[Bill], label: str) -> PeriodAggregate:
         for band in b.time_bands:
             if band.label:
                 agg.band_kwh[band.label] = agg.band_kwh.get(band.label, 0.0) + (band.kwh or 0.0)
-    agg.kwh = round(agg.kwh, 1)
-    agg.daily_kwh = round(agg.kwh / agg.days, 3) if agg.days else 0.0
-    agg.cost_per_kwh = round(agg.cents / 100.0 / agg.kwh, 4) if agg.kwh else None
+    raw_kwh = agg.kwh
+    agg._raw_kwh = raw_kwh
+    agg.kwh = round(raw_kwh, 1)
+    agg.daily_kwh = round(raw_kwh / agg.days, 3) if agg.days else 0.0
+    agg.cost_per_kwh = round(agg.cents / 100.0 / raw_kwh, 4) if raw_kwh else None
     agg.band_kwh = {k: round(v, 1) for k, v in agg.band_kwh.items()}
     return agg
 
@@ -76,8 +81,10 @@ def compare(agg_a: PeriodAggregate, agg_b: PeriodAggregate, kind: str = "period"
     res = ComparisonResult(
         kind=kind, label_a=agg_a.label, label_b=agg_b.label, a=agg_a, b=agg_b
     )
-    res.kwh_delta = round(agg_b.kwh - agg_a.kwh, 1)
-    res.kwh_delta_pct = _pct(agg_a.kwh, agg_b.kwh)
+    raw_a = agg_a._raw_kwh if agg_a._raw_kwh is not None else agg_a.kwh
+    raw_b = agg_b._raw_kwh if agg_b._raw_kwh is not None else agg_b.kwh
+    res.kwh_delta = round(raw_b - raw_a, 1)
+    res.kwh_delta_pct = _pct(raw_a, raw_b)
     res.cost_delta_cents = agg_b.cents - agg_a.cents
     res.cost_delta_pct = _pct(agg_a.cents, agg_b.cents)
     if agg_a.cost_per_kwh is not None and agg_b.cost_per_kwh is not None:

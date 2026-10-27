@@ -7,13 +7,12 @@
   <title>{% block title %}{% endblock %} · Wattly</title>
   <script>
     (function () {
-      var saved = localStorage.getItem("wattly-theme");
       var pref = "{{ settings.theme|default('auto') }}";
-      if (!saved) {
-        saved = pref === "auto"
-          ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
-          : pref;
-      }
+      var saved = pref === "auto"
+        ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+        : pref;
+      if (pref === "auto") localStorage.removeItem("wattly-theme");
+      else localStorage.setItem("wattly-theme", pref);
       document.documentElement.dataset.theme = saved;
     })();
   </script>

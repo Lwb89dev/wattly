@@ -66,6 +66,24 @@ class TestAggregate:
         assert agg.daily_kwh == round(310 / 31, 3)
         assert agg.cost_per_kwh == round(93 / 310, 4)
 
+    def test_derived_metrics_use_unrounded_total(self):
+        bills = [_bill(2026, 1, 0.04, 1), _bill(2026, 2, 0.04, 1)]
+        agg = comparisons.aggregate(bills, "Two months")
+        assert agg.kwh == 0.1
+        assert agg.cost_per_kwh == 0.25
+        assert agg.daily_kwh == 0.001
+
+    def test_skips_missing_and_inverted_periods(self):
+        missing = _bill(2026, 1, 300, 9000)
+        missing.billing_period_end = None
+        inverted = _bill(2026, 2, 300, 9000)
+        inverted.billing_period_start, inverted.billing_period_end = (
+            inverted.billing_period_end, inverted.billing_period_start
+        )
+        agg = comparisons.aggregate([missing, inverted], "Invalid")
+        assert agg.bills == []
+        assert agg.days == 0
+
 
 class TestCompare:
     def test_deltas(self):
@@ -83,3 +101,13 @@ class TestCompare:
         b = comparisons.aggregate([_bill(2026, 2, 300, 12000)], "B")
         res = comparisons.compare(a, b)
         assert res.cost_per_kwh_delta == round(0.40 - 0.30, 4)
+
+    def test_kwh_delta_pct_uses_unrounded_totals(self):
+        a = comparisons.aggregate(
+            [_bill(2026, 1, 0.04, 1), _bill(2026, 2, 0.04, 1)], "A"
+        )
+        b = comparisons.aggregate(
+            [_bill(2026, 3, 0.06, 1), _bill(2026, 4, 0.06, 1)], "B"
+        )
+        res = comparisons.compare(a, b)
+        assert res.kwh_delta_pct == 50.0

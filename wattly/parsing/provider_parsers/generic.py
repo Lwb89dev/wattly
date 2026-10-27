@@ -174,7 +174,7 @@ class GenericProviderParser(ProviderParser):
         scored: list[tuple[float, float]] = []  # (score, value)
         for m in ex.KWH_RE.finditer(text):
             v = ex.parse_number(m.group(1))
-            if v is None or not 5 <= v <= 50_000:
+            if v is None or not 0 <= v <= 50_000:
                 continue
             lo, hi = max(0, m.start() - 90), min(len(text), m.end() + 60)
             ctx = text[lo:hi].lower()
@@ -209,17 +209,14 @@ class GenericProviderParser(ProviderParser):
         )
         if energy is not None:
             f["energy_charges_cents"] = ExtractedValue(energy, 0.5, "keyword line")
-        # Taxes often share one line with several keywords — sum each
-        # distinct amount value once.
+        # Count each physical tax row once, even when it has several keywords.
         taxes: list[int] = []
-        for kw, line in self._keyword_lines(
-            text, ["accise", "imposte", "tasse", "oneri", "addizionali", "tributi"]
-        ):
-            for cents in ex.find_amounts(line, min_cents=100, max_cents=300_000):
-                if cents not in taxes:
-                    taxes.append(cents)
+        keywords = ["accise", "imposte", "tasse", "oneri", "addizionali", "tributi"]
+        for line in text.splitlines():
+            if any(kw in line.lower() for kw in keywords):
+                taxes.extend(ex.find_amounts(line, min_cents=100, max_cents=300_000))
         if taxes:
-            f["taxes_and_fees_cents"] = ExtractedValue(sum(taxes), 0.45, "distinct tax amounts")
+            f["taxes_and_fees_cents"] = ExtractedValue(sum(taxes), 0.45, "tax amounts")
 
     def _tariff(self, text: str, f: dict) -> None:
         low = text.lower()

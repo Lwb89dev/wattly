@@ -59,6 +59,7 @@ class TestBillRepository:
         assert [d.id for d in dups] == [saved.id]
         assert repo.find_duplicates("RepoTest", date(2026, 3, 1), date(2026, 3, 31),
                                     exclude_id=saved.id) == []
+        assert repo.find_duplicates("", date(2026, 3, 1), date(2026, 3, 31)) == []
 
     def test_delete_cascades_bands(self, db_session):
         repo = BillRepository(db_session)

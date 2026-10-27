@@ -12,8 +12,14 @@ from datetime import date
 
 from wattly.parsing.normalization import parse_amount_to_cents, parse_date, parse_number
 
-AMOUNT_RE = re.compile(r"\d{1,3}(?:[.\s\xa0]\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?")
-KWH_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:k\s*[Ww]\s*/?\s*h(?:ora)?|chilowattora)", re.IGNORECASE)
+AMOUNT_RE = re.compile(
+    r"(?<![\d.,])[+-]?(?:\d{1,3}(?:[.\s\xa0]\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?![\d.,])"
+)
+KWH_RE = re.compile(
+    r"(?<![\d.,])((?:\d{1,3}(?:[.\s\xa0]\d{3})+|\d+)(?:[.,]\d+)?)"
+    r"\s*(?:k\s*[Ww]\s*/?\s*h(?:ora)?|chilowattora)",
+    re.IGNORECASE,
+)
 READING_RE = re.compile(r"\d{1,3}(?:[.\s\xa0]\d{3})+(?:,\d{1,3})?|\d+(?:[.,]\d+)?")
 
 
@@ -36,10 +42,14 @@ def find_dates(s: str) -> list[date]:
     """All parseable dates in a string, in order of appearance."""
     out: list[date] = []
     for m in re.finditer(
-        r"\b\d{1,2}[/.]\d{1,2}[/.]\d{4}\b|\b\d{1,2}\s+[A-Za-zÀ-ÿ]+\s+\d{4}\b", s
+        r"\b\d{4}-\d{2}-\d{2}\b"
+        r"|\b\d{1,2}[/.]\d{1,2}[/.]\d{4}\b"
+        r"|\b\d{1,2}\s+[A-Za-zÀ-ÿ]+\s+\d{4}\b"
+        r"|\b[A-Za-zÀ-ÿ]+\s+\d{1,2},?\s+\d{4}\b",
+        s,
     ):
         d = parse_date(m.group(0))
-        if d and d not in out:
+        if d:
             out.append(d)
     return out
 
@@ -53,7 +63,7 @@ def find_amounts(s: str, min_cents: int = 50, max_cents: int = 2_000_000) -> lis
         if re.fullmatch(r"(?:19|20)\d{2}", raw):
             continue
         cents = parse_amount_to_cents(raw)
-        if cents is not None and min_cents <= cents <= max_cents and cents not in out:
+        if cents is not None and min_cents <= abs(cents) <= max_cents:
             out.append(cents)
     return out
 
@@ -63,7 +73,7 @@ def find_kwh(s: str) -> list[float]:
     out: list[float] = []
     for m in KWH_RE.finditer(s):
         v = parse_number(m.group(1))
-        if v is not None and 1 <= v <= 100_000 and v not in out:
+        if v is not None and 0 <= v <= 100_000 and v not in out:
             out.append(v)
     return out
 

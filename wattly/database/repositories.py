@@ -267,6 +267,8 @@ class BillRepository:
         self, provider: str, period_start: date | None, period_end: date | None, exclude_id: int | None = None
     ) -> list[Bill]:
         """Same provider and (roughly) same billing period → probable duplicate."""
+        if not provider:
+            return []
         q = select(m.BillRow).options(selectinload(m.BillRow.bands)).where(
             m.BillRow.provider_name.ilike(f"%{provider}%")
         )

@@ -43,7 +43,7 @@
       <div class="field">
         <label for="currency">{{ t('form.currency') }}</label>
         <select id="currency" name="currency">
-          {% for c in ['EUR', 'USD', 'GBP', 'CHF'] %}
+          {% for c in ['EUR', 'USD', 'GBP', 'CHF', 'JPY'] %}
             <option value="{{ c }}" {{ 'selected' if v.currency == c }}>{{ c }}</option>
           {% endfor %}
         </select>

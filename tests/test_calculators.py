@@ -29,6 +29,18 @@ class TestDerived:
         assert bill.avg_cost_per_kwh is None
         assert bill.effective_total_cost_per_kwh is None
 
+    def test_inverted_period_has_no_derived_average(self):
+        bill = _bill(days=(date(2026, 8, 31), date(2026, 8, 1)))
+        assert calculators.days_inclusive(bill.billing_period_start, bill.billing_period_end) is None
+        assert bill.period_days() is None
+        calculators.recompute_derived(bill)
+        assert bill.avg_daily_kwh is None
+
+    def test_zero_consumption_daily_average(self):
+        bill = _bill(kwh=0.0)
+        calculators.recompute_derived(bill)
+        assert bill.avg_daily_kwh == 0.0
+
 
 class TestValidation:
     def test_consistent_bill_has_no_warnings(self):

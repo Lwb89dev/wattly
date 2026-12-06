@@ -10,6 +10,7 @@ from flask import (
 )
 
 from wattly.database.repositories import BillRepository, DocumentRepository
+from wattly.parsing import mupdf
 from wattly.services.bill_service import BillService
 from wattly.services.import_service import ImportService
 from wattly.web import forms
@@ -33,6 +34,8 @@ def _ocr_status() -> tuple[bool, str]:
 # --------------------------------------------------------------------- #
 @bp.get("")
 def index():
+    # The user is about to pick a PDF: load libmupdf (~0.5 s) while they do.
+    mupdf.warm_up()
     ocr_ok, ocr_reason = _ocr_status()
     with session_scope() as s:
         svc = ImportService(s, get_config())

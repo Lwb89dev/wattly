@@ -134,7 +134,9 @@ def _elettra_lines(b: SampleBill) -> list[tuple[str, int, bool]]:
 
 
 def _render_pdf(path: Path, lines: list[tuple[str, int, bool]]) -> None:
-    import fitz
+    from wattly.parsing import mupdf
+
+    fitz = mupdf.load()
 
     doc = fitz.open()
     page = doc.new_page(width=595, height=842)
@@ -153,7 +155,9 @@ def _render_pdf(path: Path, lines: list[tuple[str, int, bool]]) -> None:
 
 def _rasterize(src: Path, dest: Path, dpi: int = 200) -> None:
     """Create an image-only copy of a PDF (exercises the OCR path)."""
-    import fitz
+    from wattly.parsing import mupdf
+
+    fitz = mupdf.load()
 
     src_doc = fitz.open(str(src))
     out = fitz.open()

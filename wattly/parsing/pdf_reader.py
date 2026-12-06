@@ -11,6 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from wattly.parsing import mupdf
+
 
 @dataclass
 class PageContent:
@@ -36,12 +38,7 @@ class ParsedDocument:
 
 
 def _has_fitz() -> bool:
-    try:
-        import fitz  # noqa: F401
-
-        return True
-    except ImportError:
-        return False
+    return mupdf.load() is not None
 
 
 def text_coverage(path: str | Path, min_chars_per_page: int = 80) -> float:
@@ -49,7 +46,7 @@ def text_coverage(path: str | Path, min_chars_per_page: int = 80) -> float:
     path = str(path)
     if not _has_fitz():
         return _text_coverage_pdfplumber(path, min_chars_per_page)
-    import fitz  # PyMuPDF
+    fitz = mupdf.load()  # PyMuPDF
 
     doc = fitz.open(path)
     if not doc.page_count:
@@ -78,7 +75,7 @@ def extract_text_pdf(path: str | Path) -> ParsedDocument:
     path = str(path)
     if not _has_fitz():
         return _extract_text_pdfplumber(path)
-    import fitz  # PyMuPDF
+    fitz = mupdf.load()  # PyMuPDF
 
     parsed = ParsedDocument(path=path, source="text")
     doc = fitz.open(path)

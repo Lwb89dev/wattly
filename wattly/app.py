@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from pathlib import Path
 
 from flask import Flask, g, render_template, request
@@ -39,6 +40,9 @@ def create_app(config: Config | None = None) -> Flask:
     app.config.update(
         SECRET_KEY=cfg.secret_key,
         MAX_CONTENT_LENGTH=cfg.max_content_length,
+        # Static assets (Chart.js alone is ~200 KB) are fingerprinted below,
+        # so they can be cached hard instead of revalidated on every page.
+        SEND_FILE_MAX_AGE_DEFAULT=None if cfg.debug else timedelta(days=365),
     )
     app.extensions["wattly_config"] = cfg
 
@@ -52,6 +56,18 @@ def create_app(config: Config | None = None) -> Flask:
     register_blueprints(app)
     # Be liberal about trailing slashes (/analytics == /analytics/).
     app.url_map.strict_slashes = False
+
+    static_root = Path(app.static_folder)
+
+    @app.url_defaults
+    def _fingerprint_static(endpoint, values) -> None:
+        """``/static/x.js`` -> ``/static/x.js?v=<mtime>``: a changed file gets
+        a new URL, which is what makes the long max-age above safe."""
+        if endpoint == "static" and "v" not in values and values.get("filename"):
+            try:
+                values["v"] = int((static_root / values["filename"]).stat().st_mtime)
+            except OSError:
+                values["v"] = __version__
 
     @app.before_request
     def _preload_settings() -> None:

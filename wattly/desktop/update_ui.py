@@ -82,7 +82,10 @@ class UpdaterApi:
     """Exposed to JS as ``window.pywebview.api``."""
 
     def __init__(self) -> None:
-        self.window = None  # set by run_desktop right after create_window
+        # Private on purpose: pywebview walks every public attribute of the
+        # js_api object recursively, and doing that to a GTK window logs four
+        # "Error while processing window.native.*" lines at every launch.
+        self._window = None  # set by run_desktop right after create_window
         self._busy = threading.Lock()
 
     # Called from JS (Ctrl+Shift+U or the Settings button).
@@ -116,7 +119,7 @@ class UpdaterApi:
             self._alert(T("dlg.update_up_to_date", v=__version__))
             return
 
-        proceed = self.window.create_confirmation_dialog(
+        proceed = self._window.create_confirmation_dialog(
             T("dlg.update_title"),
             T("dlg.update_available", v=release.version, cur=__version__),
         )
@@ -153,18 +156,18 @@ class UpdaterApi:
 
         if action == "restart":
             self._alert(T("dlg.update_restarting"))
-            relaunch_and_exit(self.window)
+            relaunch_and_exit(self._window)
         else:
             self._hide_overlay()
             self._alert(T("dlg.update_downloaded", path=detail))
 
     # ------------------------------------------------------------------ #
     def _alert(self, message: str) -> None:
-        self.window.create_alert_dialog("Wattly", message)
+        self._window.create_alert_dialog("Wattly", message)
 
     def _hide_overlay(self) -> None:
         try:
-            self.window.evaluate_js("window.__wattlyUpdateHide && window.__wattlyUpdateHide();")
+            self._window.evaluate_js("window.__wattlyUpdateHide && window.__wattlyUpdateHide();")
         except Exception:
             pass
 
@@ -172,7 +175,7 @@ class UpdaterApi:
         def cb(done: int, total: int) -> None:
             pct = (done * 100 // total) if total else 0
             try:
-                self.window.evaluate_js(
+                self._window.evaluate_js(
                     "window.__wattlyUpdateProgress && window.__wattlyUpdateProgress"
                     f"({pct}, {json.dumps(label)});"
                 )

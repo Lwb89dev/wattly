@@ -10,6 +10,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+from wattly.parsing import mupdf
 from wattly.parsing.pdf_reader import PageContent, ParsedDocument
 
 
@@ -19,9 +20,9 @@ def ocr_available() -> tuple[bool, str]:
         import pytesseract  # noqa: F401
     except ImportError:
         return False, "pytesseract is not installed"
-    try:
-        import fitz  # noqa: F401
-    except ImportError:
+    # find_spec, not import: loading libmupdf costs ~0.5 s and this runs on
+    # every Settings page view.
+    if not mupdf.installed():
         return False, "page rendering (PyMuPDF) is not available on this platform"
     if not shutil.which("tesseract"):
         return False, "tesseract binary not found (install tesseract-ocr)"
@@ -40,9 +41,9 @@ def preprocess_image(img):
 
 def ocr_pdf(path: str | Path, dpi: int = 300, lang: str = "ita+eng") -> ParsedDocument:
     """Render each page and OCR it into a ParsedDocument."""
-    import fitz
     import pytesseract
 
+    fitz = mupdf.load()
     path = str(path)
     parsed = ParsedDocument(path=path, source="ocr")
     doc = fitz.open(path)

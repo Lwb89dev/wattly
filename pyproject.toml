@@ -32,3 +32,6 @@ include = ["wattly*"]
 
 [tool.setuptools.package-data]
 wattly = ["web/templates/**/*.html", "web/static/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

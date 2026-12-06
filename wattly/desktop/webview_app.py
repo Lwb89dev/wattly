@@ -14,6 +14,7 @@ Two robustness rules learned from real usage:
 from __future__ import annotations
 
 import importlib
+import logging
 import socket
 import threading
 
@@ -61,6 +62,10 @@ def run_desktop(app: Flask, title: str = "Wattly — Understand your energy"):
     if not ok:
         raise RuntimeError(f"no usable GUI backend {why}")
 
+    # One access-log line per asset on every navigation is pure noise (and
+    # journald traffic when launched from the app menu); keep warnings/errors.
+    logging.getLogger("werkzeug").setLevel(logging.WARNING)
+
     port = _free_port()
     server = make_server("127.0.0.1", port, app, threaded=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -71,7 +76,7 @@ def run_desktop(app: Flask, title: str = "Wattly — Understand your energy"):
             title, f"http://127.0.0.1:{port}", width=1320, height=880, min_size=(1024, 700),
             js_api=api,
         )
-        api.window = window
+        api._window = window
 
         def _inject_updater() -> None:
             try:

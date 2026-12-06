@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from wattly.core.models import TimeBand
-from wattly.parsing import ocr_engine, pdf_reader
+from wattly.parsing import mupdf, ocr_engine, pdf_reader
 from wattly.parsing.provider_parsers import PARSERS, detect_parser
 from wattly.parsing.provider_parsers.base import ExtractionOutcome
 
@@ -179,10 +179,10 @@ class ImportPipeline:
 
 def pdf_read_pages(path: str) -> list:
     try:
-        import fitz
-
-        with fitz.open(path) as doc:
-            return list(doc)
+        fitz = mupdf.load()
+        if fitz is not None:
+            with fitz.open(path) as doc:
+                return list(doc)
     except Exception:
         pass
     try:

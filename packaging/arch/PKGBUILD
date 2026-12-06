@@ -1,0 +1,85 @@
+# Maintainer: Lwb89dev <https://github.com/Lwb89dev>
+#
+# Arch Linux / Omarchy package for Wattly.
+#
+#   git clone https://github.com/Lwb89dev/wattly && cd wattly/packaging/arch
+#   makepkg -si
+#
+# Builds the commit that is checked out (git archive HEAD), so the package is
+# always exactly the code you are looking at — no tag or release required.
+# Uncommitted changes are NOT included.
+#
+# Unlike the .deb (a frozen PyInstaller binary), this installs Wattly as a
+# regular Python package against the system libraries: pywebview uses the
+# system WebKitGTK, byte-code ships precompiled, and the in-app updater stays
+# in "browser" mode (it never tries to dpkg a .deb) — updates come from
+# pacman / a rebuilt package.
+
+pkgname=wattly
+pkgver=1.0.1
+pkgrel=2
+pkgdesc='Local-first electricity bill analytics: trends, effective €/kWh, F1/F2/F3 bands, comparisons'
+arch=('any')
+url='https://github.com/Lwb89dev/wattly'
+license=('MIT')
+depends=(
+  'python'
+  'python-flask'
+  'python-sqlalchemy'
+  'python-pymupdf'
+  'python-pytesseract'
+  'python-pillow'
+  'python-openpyxl'
+  'python-platformdirs'
+  # desktop window (pywebview GTK backend)
+  'python-pywebview'
+  'python-gobject'
+  'gtk3'
+  'webkit2gtk-4.1'
+)
+makedepends=(
+  'git'
+  'python-build'
+  'python-installer'
+  'python-setuptools'
+  'python-wheel'
+)
+checkdepends=('python-pytest')
+optdepends=(
+  'tesseract-data-ita: OCR of scanned Italian bills'
+  'python-pdfplumber: PDF table extraction (AUR)'
+)
+source=()
+
+prepare() {
+  local top
+  top=$(git -C "$startdir" rev-parse --show-toplevel) ||
+    { error "run makepkg from inside a clone of the wattly repository"; return 1; }
+
+  if ! git -C "$top" diff --quiet HEAD; then
+    warning "uncommitted changes are not packaged (building $(git -C "$top" rev-parse --short HEAD))"
+  fi
+
+  git -C "$top" archive --format=tar --prefix="$pkgname-$pkgver/" HEAD |
+    tar -x -C "$srcdir"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  python -m build --wheel --no-isolation
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  python -m pytest -q -p no:cacheprovider
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  python -m installer --destdir="$pkgdir" dist/*.whl
+
+  install -Dm644 packaging/wattly.desktop \
+    "$pkgdir/usr/share/applications/wattly.desktop"
+  install -Dm644 wattly/assets/icons/icon-256.png \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps/wattly.png"
+}
